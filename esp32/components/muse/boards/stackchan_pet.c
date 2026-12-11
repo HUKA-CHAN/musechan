@@ -37,6 +37,7 @@
 #include "sdkconfig.h"
 
 #include "bmi270.h"
+#include "muse_audio.h"
 #include "muse_state.h"
 #include "stackchan_head.h"
 #include "stackchan_pet.h"
@@ -141,6 +142,35 @@ static esp_err_t ltr553_init(void)
     return ESP_OK;
 }
 
+/* A real cat meow (16 kHz mono PCM, embedded) for happy reactions: a pat on
+ * the head, a boop, or the paired Muse showing a happy face. Rate-limited
+ * so it stays a reaction, not a noise. Playback runs in its own task because
+ * muse_audio_write blocks. Sound: "Meow.ogg" from Wikimedia Commons,
+ * CC BY-SA 3.0, converted to raw PCM. */
+extern const uint8_t s_meow_start[] asm("_binary_stackchan_meow_raw_start");
+extern const uint8_t s_meow_end[] asm("_binary_stackchan_meow_raw_end");
+
+static void meow_task(void *arg)
+{
+    const int16_t *pcm = (const int16_t *)s_meow_start;
+    size_t frames = (size_t)(s_meow_end - s_meow_start) / sizeof(int16_t);
+    muse_audio_write(pcm, frames);
+    vTaskDelete(NULL);
+}
+
+static void stackchan_meow_play(void)
+{
+    static int64_t last_us;
+    int64_t now_us = esp_timer_get_time();
+    if (now_us - last_us < 3000000) {
+        return;   /* at most once every 3 s */
+    }
+    last_us = now_us;
+    if (xTaskCreate(meow_task, "meow", 4096, NULL, 5, NULL) != pdPASS) {
+        ESP_LOGW(TAG, "meow task failed to start");
+    }
+}
+
 /* A hand on the head, or any happy event: the face reacts the way the SDK's
  * own tap-on-the-face does. While asleep, a pat also wakes. */
 static void react_pet(bool wake)
@@ -153,6 +183,7 @@ static void react_pet(bool wake)
     }
     muse_state_poke();
     muse_state_make_happy();
+    stackchan_meow_play();
     s_last_react_ms = now_ms();
 }
 
@@ -405,6 +436,7 @@ esp_err_t stackchan_face_set(const char *face)
     if (!strcmp(face, "happy")) {
         muse_state_poke();
         muse_state_make_happy();
+        stackchan_meow_play();
         return ESP_OK;
     } else if (!strcmp(face, "idle")) {
         mode = MUSE_MODE_IDLE;

@@ -1388,6 +1388,34 @@ static char *build_register_json(void) {
                 "Aim the robot's head (yaw and pitch in degrees). "
                 "New here? Call stackchan.guide first.",
                 look_required, nullptr);
+
+    cJSON *text_required = cJSON_CreateObject();
+    cJSON_AddItemToObject(text_required, "text",
+                          string_param("Text to show on the caption line under the face. "
+                                       "An empty text clears the caption."));
+    add_command(commands, "display.show_text",
+                "Show a short text on the robot's caption line, the same line "
+                "voice-note replies appear on. Use it to mirror the gist of a "
+                "chat reply on the device. Send an empty text to clear it.",
+                text_required, nullptr);
+
+    add_command(commands, "device.power_off",
+                "Power the robot off. It stays off until the power key is "
+                "pressed. Only use it when the human asks for it.",
+                nullptr, nullptr);
+#if CONFIG_MUSE_HATCH
+    {
+        cJSON *speak_required = cJSON_CreateObject();
+        cJSON_AddItemToObject(speak_required, "text",
+                              string_param("Text to speak aloud (up to 700 bytes; longer is cut)."));
+        add_command(commands, "device.speak",
+                    "Speak a short text aloud in the reply voice, showing it on "
+                    "the caption line. If a conversation is in progress it "
+                    "waits until the device is idle instead of interrupting; "
+                    "the result says how many announcements are ahead of it.",
+                    speak_required, nullptr);
+    }
+#endif
 #endif
 
     if (ota_is_enabled()) {

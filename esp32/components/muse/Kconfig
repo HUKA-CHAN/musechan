@@ -138,6 +138,21 @@ menu "Muse"
             speech. Reply text and timing are unchanged. Turn this off
             again once spoken replies work.
 
+    config MUSE_CJK_FONT
+        bool "Show Chinese, Japanese and Korean in captions"
+        depends on MUSE_ENABLED
+        default n
+        help
+            Captions fall back to GNU Unifont's 16x16 bitmaps for CJK
+            punctuation, kana, the CJK Unified Ideographs, fullwidth forms,
+            Hangul jamo and Hangul syllables that the ASCII caption font
+            lacks. Takes about 1.2 MB of flash and no RAM. Without it those
+            characters show as boxes. Ported from the upstream Muse Gadget
+            SDK for the StackChan build. The generated font source
+            (fonts/muse_font_cjk_16.c, about 9.7 MB) is not committed;
+            generate it before turning this on, as described under
+            "CJK captions" in MUSECHAN.md.
+
     config MUSE_LOCAL_TTS_URL
         string "Local TTS endpoint URL (returns MP3 for posted reply text)"
         depends on MUSE_HATCH
@@ -170,5 +185,18 @@ menu "Muse"
             strangers. Leave empty to keep the current behavior. Keep
             real tokens in the per-build sdkconfig only; never commit
             one here.
+
+    config MUSE_PHOTO_UPLOAD_URL
+        string "Photo upload endpoint URL (POSTed the captured JPEG)"
+        depends on MUSE_HATCH
+        default ""
+        help
+            When set, a photo taken with camera.capture is also POSTed
+            as a raw JPEG to this endpoint, with the file name in the
+            X-Filename header, so it lands as a file on a LAN image
+            store instead of only as base64 in the command reply.
+            Leave empty to disable the upload. This is a LAN service
+            URL; it carries no secrets. Keep your own address in the
+            per-build sdkconfig only; never commit one here.
 
 endmenu

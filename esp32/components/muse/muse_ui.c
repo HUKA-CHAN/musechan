@@ -560,6 +560,8 @@ static void move_muse_t(void *obj, int32_t t)
 /* Eases Muse to `px` centred at `y`, from wherever it is now. */
 static void move_muse(int px, int y)
 {
+    lv_anim_delete(s_canvas, move_muse_t);   /* a stale move can outlive its
+                                              * layout and leave Muse off-centre */
     s_from_px = s_muse_src.header.w;
     s_from_y = s_muse_y;
     s_to_px = px;
@@ -653,6 +655,26 @@ static void add_hides(answer_layout_t *l, int n)
     }
 }
 
+#if CONFIG_MUSE_CJK_FONT
+LV_FONT_DECLARE(muse_font_cjk_16)
+#endif
+
+/* unscii-16 for the reply captions; with CONFIG_MUSE_CJK_FONT, a copy that
+ * falls back to Unifont's 16x16 CJK, the same cell, for what unscii lacks. */
+static const lv_font_t *caption_font(void)
+{
+#if CONFIG_MUSE_CJK_FONT
+    static lv_font_t font;
+    if (!font.get_glyph_dsc) {
+        font = lv_font_unscii_16;
+        font.fallback = &muse_font_cjk_16;
+    }
+    return &font;
+#else
+    return &lv_font_unscii_16;
+#endif
+}
+
 /*
  * The answer layouts, both with Muse centred. Heard: Muse a size smaller,
  * where it was if there's room, over three lines at the bottom. Read: Muse
@@ -668,7 +690,7 @@ static void build_answer(lv_obj_t *face, int ring_in)
         int d = ring_in - spk_r - 4;   /* just inside the ring, even when swollen */
         spk_x = -(int)sqrtf((float)(d * d - spk_y * spk_y));
     }
-    const lv_font_t *font = &lv_font_unscii_16;
+    const lv_font_t *font = caption_font();
     int cw = lv_font_get_glyph_width(font, 'M', ' ');
     int pitch = lv_font_get_line_height(font) + CAPTION_LINE_SPACE;
 
@@ -827,6 +849,13 @@ static void build_screen(void)
     int meter_y = cap_top - 6 - METER_SEG_PX / 2;
     int art_bottom = meter_y - METER_SEG_PX / 2 - 4;
     s_big_y = s_small ? 0 : art_bottom - (s_canvas_px / 2 - ART_BLANK_ROWS * (s_canvas_px / MUSE_PX_W));
+    if (!s_small && !muse_board->round) {
+        /* The stack above is a 466 px circle's geometry: on a rectangle it
+         * pushes Muse below centre (and the meter off the bottom edge).
+         * Centre Muse on the screen instead; the captions are already
+         * pinned to the bottom edge below. */
+        s_big_y = 0;
+    }
 
     /* The character. */
     muse_image_init();
@@ -872,7 +901,10 @@ static void build_screen(void)
      * these rows, so there's nowhere to put this without covering the face. */
     lv_obj_set_flag(s_name_lbl, LV_OBJ_FLAG_HIDDEN, s_small && !s_tall);
 
-    s_caption_lbl = make_label(face, font_pick(&lv_font_unscii_16, &lv_font_unscii_8), COLOR_CAPTION);
+    /* On full-size screens the caption takes the reply font, so pushed text
+     * (display.show_text) renders CJK through the same fallback. */
+    s_caption_lbl = make_label(face, s_small ? font_pick(&lv_font_unscii_16, &lv_font_unscii_8)
+                                             : caption_font(), COLOR_CAPTION);
     if (s_small) {
         /* Two lines over the bottom of the face, on a dark band so they stay
          * legible. A tall screen has room to keep them above the mic icon. */
@@ -896,6 +928,12 @@ static void build_screen(void)
     lv_obj_set_style_text_line_space(s_caption_lbl, CAPTION_LINE_SPACE, 0);
     lv_label_set_long_mode(s_caption_lbl, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_align(s_caption_lbl, LV_ALIGN_CENTER, 0, cap_top + cap_h / 2);
+    if (!muse_board->round) {
+        /* cap_bottom's 179 is a 466 px circle's offset from the centre; on
+         * a 240 px-tall rectangle it puts the caption below the screen.
+         * Pin it to the bottom edge instead. */
+        lv_obj_align(s_caption_lbl, LV_ALIGN_BOTTOM_MID, 0, -2);
+    }
 
     /* Chunky level meter. */
     int span = METER_SEGS * (METER_SEG_PX + METER_GAP_PX) - METER_GAP_PX;
@@ -1498,6 +1536,12 @@ esp_err_t muse_ui_start(void)
     s_canvas_px = s_small ? s_h * 3 / 4 : MUSE_PX_W * 5;
     if (s_canvas_px > s_w) {
         s_canvas_px = s_w / MUSE_PX_W * MUSE_PX_W;
+    }
+    if (!muse_board->round && s_canvas_px > s_h) {
+        /* A rectangular screen shorter than Muse is wide clips the top
+         * and bottom of the art. Fit Muse to the height in whole pixels
+         * instead, so the whole character stays on screen. */
+        s_canvas_px = s_h / MUSE_PX_W * MUSE_PX_W;
     }
     s_dy = (s_h - 466) / 2;
     if (!s_small && muse_board->round && s_dy < 0) {

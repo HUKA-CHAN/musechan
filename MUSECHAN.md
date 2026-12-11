@@ -73,6 +73,37 @@ reason about.
   [outfit-ota/README.md](outfit-ota/README.md) for the full operator guide,
   including the instructions a paired Muse follows when its avatar
   changes.
+- **CJK captions** (`CONFIG_MUSE_CJK_FONT`, off by default). Captions fall
+  back to GNU Unifont 16x16 bitmaps for kana, kanji, Hangul and fullwidth
+  forms, so Japanese replies render instead of boxes. The generated font
+  source is not committed; see "CJK captions" below.
+- **Local TTS** (`CONFIG_MUSE_LOCAL_TTS_URL`, empty by default). When set,
+  reply text is POSTed as JSON (`{"text": "..."}`) to that endpoint and the
+  MP3 it returns is played through the normal reply path, so a small LAN
+  service can speak with whatever voice you like. An optional fallback URL
+  is tried once when the primary fails (for example off the home LAN), and
+  an optional token is sent as the `X-Tts-Auth` header. Keep real URLs and
+  tokens in the per-build `sdkconfig` only; never commit them.
+- **`device.speak` device command.** `{"text": "..."}` speaks arbitrary
+  text aloud in the reply voice and shows it on the caption line, for
+  reminders and announcements. It queues (up to four) instead of
+  interrupting a conversation, waits for the device to go idle, and a
+  talk-button press stops playback. Text is capped at 700 bytes.
+- **`display.show_text` and `device.power_off` device commands.** The
+  first puts a short line on the caption row under the face (empty text
+  clears it); the second powers the robot off until the power key is
+  pressed.
+- **Camera capture with photo upload** (`CONFIG_MUSE_STACKCHAN_CAMERA`,
+  off by default). `camera.capture` takes one 320x240 JPEG from the
+  CoreS3's GC0308 and returns it base64-encoded. When
+  `CONFIG_MUSE_PHOTO_UPLOAD_URL` is set, the JPEG is also POSTed as a raw
+  body to that endpoint with the file name in the `X-Filename` header, so
+  it lands as a file on a LAN image store; the result then carries
+  `uploaded_file` (or `upload_error`). Keep your own address in the
+  per-build `sdkconfig` only.
+- **A meow.** Petting the head, and the `happy` face, play a short cat
+  meow (`boards/stackchan_meow.raw`, rate-limited). See Credits for its
+  source and license.
 
 ## Build, flash, pair
 
@@ -127,12 +158,32 @@ renderer underneath those states; changing them is the OTA flow in
   event (`shake`, `picked up`, `face down`, `face up`), which is how the
   thresholds get tuned on a real unit.
 
+## CJK captions
+
+`CONFIG_MUSE_CJK_FONT` needs `esp32/components/muse/fonts/muse_font_cjk_16.c`,
+which is about 9.7 MB of generated C source and is deliberately not
+committed (it is gitignored). Generate it once with
+[lv_font_conv](https://github.com/lvgl/lv_font_conv) and GNU Unifont's
+`unifont.otf`, from the `esp32/` directory:
+
+```sh
+npx lv_font_conv --font unifont.otf --size 16 --bpp 1 --format lvgl \
+  --lv-font-name muse_font_cjk_16 --no-compress \
+  -r 0x3000-0x30FF -r 0x4E00-0x9FFF -r 0xFF00-0xFFEF \
+  -r 0x1100-0x11FF -r 0x3130-0x318F -r 0xAC00-0xD7AF \
+  -o components/muse/fonts/muse_font_cjk_16.c
+```
+
+The same generated file also ships in the upstream Muse Gadget SDK at
+`esp32/components/muse/fonts/muse_font_cjk_16.c`; copying that file to the
+same path here works too. Then set `CONFIG_MUSE_CJK_FONT=y` in the build
+directory's `sdkconfig` and rebuild. It costs about 1.2 MB of flash. With
+the option off (the default) the file is not needed and the build is
+unchanged; turning it on without the file stops the build with a message
+pointing here.
+
 ## Not yet
 
-- **Camera capture is parked.** A GC0308 driver and `camera.capture`
-  command are included behind `CONFIG_MUSE_STACKCHAN_CAMERA` (off by
-  default), but captured frames are not usable yet. Do not enable it
-  expecting working photos.
 - **Servo calibration and feedback** (the BSP stores per-unit zeros in NVS;
   reads of present position are not implemented).
 - General-purpose base RGB LED control (the base LEDs are currently used
@@ -147,3 +198,15 @@ same license). Hardware support is derived from M5Stack's open sources:
 [M5Unified](https://github.com/m5stack/M5Unified) and the
 [StackChan BSP](https://github.com/m5stack/StackChan-BSP). StackChan is a
 community co-creation of M5Stack and the StackChan community.
+
+Two additions keep their own licenses. The meow
+(`esp32/components/muse/boards/stackchan_meow.raw`) is converted to raw
+16 kHz mono PCM from
+["Meow.ogg"](https://commons.wikimedia.org/wiki/File:Meow.ogg) by
+Dan Crosby (Dcrosby) — his cat Silas meowing — on Wikimedia Commons,
+licensed CC BY-SA 3.0; the raw file is a derivative
+under the same license. The CJK caption font is generated from
+[GNU Unifont](https://unifoundry.com/unifont/), which is dual-licensed
+under the SIL Open Font License 1.1 and GPLv2+ with the font embedding
+exception; the generated source is not committed here (see "CJK
+captions").

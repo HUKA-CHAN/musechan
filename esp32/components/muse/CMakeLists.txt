@@ -49,6 +49,18 @@ if(CONFIG_MUSE_ENABLED)
         list(APPEND srcs "muse_chat_link.c")   # text replies over Link's session
     endif()
     list(APPEND srcs "muse_chat_text.c")
+    if(CONFIG_MUSE_CJK_FONT)
+        # The generated font source is not committed (about 9.7 MB); see
+        # "CJK captions" in MUSECHAN.md for how to generate it.
+        if(NOT EXISTS "${COMPONENT_DIR}/fonts/muse_font_cjk_16.c")
+            message(FATAL_ERROR
+                "CONFIG_MUSE_CJK_FONT is on but "
+                "components/muse/fonts/muse_font_cjk_16.c is missing. "
+                "Generate it first (see MUSECHAN.md, \"CJK captions\"), "
+                "or turn CONFIG_MUSE_CJK_FONT off.")
+        endif()
+        list(APPEND srcs "fonts/muse_font_cjk_16.c")   # captions' CJK fallback (Unifont)
+    endif()
     # Your own character (tools/muse/AVATAR_RECIPE.md) stands in for the default
     # avatar when avatar/muse_pixel.c exists here; this avatar/ is gitignored. The
     # default is in avatar/ at the top of the project.
@@ -75,9 +87,10 @@ if(CONFIG_MUSE_ENABLED)
     elseif(CONFIG_MUSE_BOARD_M5STACK_STICKC_PLUS2)
         list(APPEND srcs "boards/board_m5stack_stickc_plus2.c")
     elseif(CONFIG_MUSE_BOARD_M5STACK_STACKCHAN)
-        list(APPEND srcs "boards/board_m5stack_stackchan.c" "boards/stackchan_head.c" "boards/stackchan_pet.c")
+        list(APPEND srcs "boards/board_m5stack_stackchan.c" "boards/stackchan_head.c" "boards/stackchan_pet.c" "boards/stackchan_text.c")
+        list(APPEND embed "boards/stackchan_meow.raw")
         if(CONFIG_MUSE_STACKCHAN_CAMERA)
-            list(APPEND srcs "boards/stackchan_camera.c")
+            list(APPEND srcs "boards/stackchan_camera.c" "boards/photo_upload.c")
         endif()
     elseif(CONFIG_MUSE_BOARD_M5STACK_CORES3)
         # The CoreS3 hardware driver is shared with StackChan; the StackChan

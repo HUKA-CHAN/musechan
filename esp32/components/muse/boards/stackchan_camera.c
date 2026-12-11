@@ -31,10 +31,15 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "mbedtls/base64.h"
+#include "photo_upload.h"
 
 static const char *TAG = "stackchan.camera";
 static SemaphoreHandle_t s_lock;
 static atomic_bool s_busy;
+/* Last upload outcome, for camera.capture's reply: the file name on the
+ * Pi when it landed, or why it didn't. Cleared on the next capture. */
+static char s_last_uploaded[64];
+static const char *s_last_upload_error;
 
 esp_err_t stackchan_camera_prepare(void)
 {
@@ -78,8 +83,32 @@ bool stackchan_camera_capture(char **jpeg_base64, const char **error)
         return false;
     }
     *jpeg_base64 = to_base64(frame.jpeg, frame.len);
+    /* Best effort: the photo also goes straight to the Pi image store,
+     * so taking it no longer depends on fishing base64 out of a log.
+     * A failed upload leaves the capture itself untouched. */
+    s_last_uploaded[0] = '\0';
+    s_last_upload_error = NULL;
+    const char *upload_error = NULL;
+    if (photo_upload_jpeg(frame.jpeg, frame.len,
+                          s_last_uploaded, sizeof(s_last_uploaded),
+                          &upload_error)) {
+        s_last_upload_error = NULL;
+    } else {
+        s_last_uploaded[0] = '\0';
+        s_last_upload_error = upload_error;
+    }
     camera_release(&frame);
     *error = *jpeg_base64 ? NULL : "camera memory allocation failed";
     atomic_store(&s_busy, false);
     return *jpeg_base64 != NULL;
+}
+
+const char *stackchan_camera_last_upload(void)
+{
+    return s_last_uploaded;
+}
+
+const char *stackchan_camera_last_upload_error(void)
+{
+    return s_last_upload_error;
 }

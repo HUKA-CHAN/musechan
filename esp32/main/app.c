@@ -77,6 +77,11 @@
 #if CONFIG_MUSE_BOARD_M5STACK_STACKCHAN
 #include "boards/stackchan_head.h"
 #include "boards/stackchan_pet.h"
+#include "boards/stackchan_text.h"
+#include "muse_input.h"
+#if CONFIG_MUSE_HATCH
+#include "muse_chat.h"
+#endif
 #endif
 #if CONFIG_MUSE_ENABLED
 #include "muse_glue.h"
@@ -1573,6 +1578,21 @@ static void watcher_camera_capture_task(void *arg) {
         cJSON *payload = cJSON_AddObjectToObject(result, "payload");
         cJSON_AddStringToObject(payload, "format", "jpeg-base64");
         cJSON_AddStringToObject(payload, "data_base64", image);
+#if CONFIG_MUSE_STACKCHAN_CAMERA
+        /* Where the photo also landed as a file on the Pi image store,
+         * so the Muse can show it with display.draw_url instead of
+         * fishing base64 out of a log. A failed upload never fails
+         * the capture; the reason rides along here. */
+        const char *uploaded = stackchan_camera_last_upload();
+        if (uploaded && *uploaded) {
+            cJSON_AddStringToObject(payload, "uploaded_file", uploaded);
+        } else {
+            const char *upload_error = stackchan_camera_last_upload_error();
+            if (upload_error) {
+                cJSON_AddStringToObject(payload, "upload_error", upload_error);
+            }
+        }
+#endif
     } else {
         cJSON *failure = cJSON_AddObjectToObject(result, "error");
         cJSON_AddStringToObject(failure, "code", "camera_capture_failed");
@@ -1674,6 +1694,11 @@ static const char STACKCHAN_GUIDE[] =
     "- Mirror your state on the face with stackchan.face: thinking while "
     "you compose a reply, speaking while a reply shows, idle when done.\n"
     "- Aim the head with stackchan.look: yaw -128..128, pitch 0..90.\n"
+    "- Show a short text on the caption line with display.show_text "
+    "{\"text\": \"...\"}; an empty text clears it. Use it to mirror the "
+    "gist of your chat replies on the device.\n"
+    "- Power the device off with device.power_off, only when your "
+    "human asks for it. It stays off until the power key is pressed.\n"
 #if CONFIG_MUSE_STACKCHAN_PENDING_LED
     "- The twelve base LEDs flash amber while a reply has been shown and "
     "not yet acknowledged. Starting the next talk clears them; so do a "
@@ -2029,6 +2054,45 @@ static cJSON *on_ws_command(
         cJSON_AddBoolToObject(result, "ok", true);
         return result;
     }
+    if (strcmp(command, "display.show_text") == 0) {
+        cJSON *text = cJSON_GetObjectItem(params, "text");
+        if (!cJSON_IsString(text) || !text->valuestring) {
+            return command_error("missing_param", "text is required");
+        }
+        esp_err_t err = stackchan_text_show(text->valuestring);
+        if (err != ESP_OK) {
+            return command_error("internal", "caption update failed");
+        }
+        cJSON *result = cJSON_CreateObject();
+        cJSON_AddBoolToObject(result, "ok", true);
+        return result;
+    }
+    if (strcmp(command, "device.power_off") == 0) {
+        muse_input_request_power_off();
+        cJSON *result = cJSON_CreateObject();
+        cJSON_AddBoolToObject(result, "ok", true);
+        return result;
+    }
+#if CONFIG_MUSE_HATCH
+    if (strcmp(command, "device.speak") == 0) {
+        cJSON *text = cJSON_GetObjectItem(params, "text");
+        if (!cJSON_IsString(text) || !text->valuestring || !text->valuestring[0]) {
+            return command_error("missing_param", "text is required");
+        }
+        int ahead = muse_hatch_speak(text->valuestring);
+        if (ahead == -1) {
+            return command_error("queue_full", "speak queue is full");
+        }
+        if (ahead < 0) {
+            return command_error("not_configured", "no local TTS service configured");
+        }
+        cJSON *result = cJSON_CreateObject();
+        cJSON_AddBoolToObject(result, "ok", true);
+        cJSON_AddBoolToObject(result, "queued", ahead > 0);
+        cJSON_AddNumberToObject(result, "position", ahead);
+        return result;
+    }
+#endif
 #endif
 #if CONFIG_MUSE_WATCHER_CAMERA || CONFIG_MUSE_STACKCHAN_CAMERA
     if (strcmp(command, "camera.capture") == 0) {
